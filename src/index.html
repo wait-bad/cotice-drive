@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Cotice Drive</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <header class="titlebar" data-tauri-drag-region>
+      <div class="brand" data-tauri-drag-region>
+        <div class="brand-orb"></div>
+        <div>
+          <div class="brand-title">Cotice Drive</div>
+          <div class="brand-sub">WinFsp 本地虚拟盘 · 多共享聚合 · 永不掉盘符</div>
+        </div>
+      </div>
+      <div class="titlebar-actions">
+        <span id="kernelBadge" class="kernel-pill">检测 WinFsp...</span>
+        <button id="btnMin" class="win-btn" title="最小化">─</button>
+        <button id="btnClose" class="win-btn win-close" title="隐藏到托盘 / 关闭">✕</button>
+      </div>
+    </header>
+
+    <main class="content">
+      <section class="hero-bar">
+        <div class="stats-grid">
+          <div class="stat-card">
+            <span class="stat-label">已挂载虚拟盘</span>
+            <strong id="statMounted" class="stat-value">0 / 0</strong>
+          </div>
+          <div class="stat-card">
+            <span class="stat-label">在线连接设备</span>
+            <strong id="statOnline" class="stat-value">0</strong>
+          </div>
+          <div class="stat-card">
+            <span class="stat-label">累计读取 / 写入</span>
+            <strong id="statTraffic" class="stat-value">0 B / 0 B</strong>
+          </div>
+        </div>
+        <button id="btnAddDrive" class="btn btn-primary">+ 新增映射磁盘</button>
+      </section>
+
+      <div id="winfspAlert" class="alert-banner hidden">
+        <span id="winfspAlertText">WinFsp 驱动未就绪</span>
+        <button id="btnInstallWinfsp" class="btn btn-secondary">⚡ 一键安装 WinFsp 驱动</button>
+      </div>
+
+      <section id="driveList" class="drive-grid"></section>
+
+      <footer class="settings-bar">
+        <label class="toggle-item">
+          <input type="checkbox" id="chkAutoStart" />
+          <span>开机自启动（后台静默守护）</span>
+        </label>
+        <label class="toggle-item">
+          <input type="checkbox" id="chkTray" />
+          <span>关闭窗口时最小化到托盘</span>
+        </label>
+        <div class="footer-tip">💡 勾选 1 个共享为直通模式，勾选多个共享自动聚合为同盘多目录！</div>
+      </footer>
+    </main>
+  </div>
+
+  <!-- 编辑 / 新增磁盘弹窗 -->
+  <div id="modalBackdrop" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2 id="modalTitle">配置虚拟磁盘</h2>
+        <button id="btnCloseModal" class="win-btn">✕</button>
+      </div>
+      <form id="driveForm" class="modal-body">
+        <input type="hidden" id="fId" />
+
+        <div class="form-row two-col">
+          <div class="field">
+            <label>磁盘显示名称</label>
+            <input type="text" id="fName" placeholder="例如：Cotice Server / 飞牛 NAS" required />
+          </div>
+          <div class="field">
+            <label>本地盘符 (DriveType = 本地磁盘)</label>
+            <select id="fLetter"></select>
+          </div>
+        </div>
+
+        <div class="form-row ip-row">
+          <div class="field">
+            <label>服务器 / NAS IP 地址 (随时可改)</label>
+            <div class="input-with-btn">
+              <input type="text" id="fIp" placeholder="192.168.1.20" required />
+              <button type="button" id="btnPingIp" class="btn btn-ghost">📡 测速</button>
+            </div>
+          </div>
+          <div class="field">
+            <label>SMB 端口</label>
+            <input type="number" id="fPort" value="445" min="1" max="65535" />
+          </div>
+        </div>
+        <div id="probeHint" class="hint-text"></div>
+
+        <div class="form-row two-col">
+          <div class="field">
+            <label>访问账号（匿名共享可留空）</label>
+            <input type="text" id="fUser" placeholder="例如：wangyu" />
+          </div>
+          <div class="field">
+            <label>访问密码</label>
+            <input type="password" id="fPass" placeholder="输入密码" />
+          </div>
+        </div>
+
+        <div class="form-row">
+          <div class="field">
+            <label>共享文件夹（支持多选，逗号分隔；选多个自动在同一盘下生成子目录）</label>
+            <div class="input-with-btn">
+              <input type="text" id="fShare" placeholder="例如：影视, 资料, 备份（或点右侧探测多选）" required />
+              <button type="button" id="btnDiscoverShares" class="btn btn-secondary">🔍 探测共享列表</button>
+            </div>
+          </div>
+        </div>
+
+        <div id="discoveredToolbar" class="discovered-toolbar hidden">
+          <span id="discoveredCount" class="hint-text"></span>
+          <div class="toolbar-btns">
+            <button type="button" id="btnSelectAllShares" class="mini-btn">全选</button>
+            <button type="button" id="btnClearShares" class="mini-btn">清空</button>
+          </div>
+        </div>
+        <div id="discoveredBox" class="discovered-box hidden"></div>
+
+        <div class="form-row">
+          <label class="toggle-item">
+            <input type="checkbox" id="fAutoMount" checked />
+            <span>启动 Cotice Drive 时自动挂载该磁盘</span>
+          </label>
+        </div>
+
+        <div class="modal-footer">
+          <button type="button" id="btnCancelModal" class="btn btn-ghost">取消</button>
+          <button type="submit" class="btn btn-primary">💾 保存并应用</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+  <script src="app.js"></script>
+</body>
+</html>

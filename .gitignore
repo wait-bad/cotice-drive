@@ -1,0 +1,15 @@
+# Dependencies & Build Artifacts
+node_modules/
+src-tauri/target/
+src-tauri/gen/
+
+# Machine-specific Cargo env (contains local LIBCLANG_PATH)
+.cargo/config.toml
+src-tauri/.cargo/config.toml
+
+# OS & IDE files
+.DS_Store
+Thumbs.db
+*.swp
+.vscode/
+.idea/
