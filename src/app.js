@@ -134,6 +134,7 @@ function renderState() {
       </div>
 
       ${s.last_error ? `<div class="error-line">⚠️ ${escapeHtml(s.last_error)}</div>` : ""}
+      ${shareCount > 1 ? `<div class="hint-text">盘符根目录只列出共享。复制文件或新建文件夹前，请先打开一个共享目录。</div>` : ""}
 
       <div class="drive-actions">
         <button class="btn btn-primary" data-act="open" data-id="${s.id}" ${s.mounted ? "" : "disabled"}>📂 打开 ${s.drive_letter}</button>

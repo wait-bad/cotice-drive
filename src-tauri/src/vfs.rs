@@ -5,11 +5,11 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
 use widestring::U16CStr;
 use windows::Win32::Foundation::{
-    CloseHandle, ERROR_ACCESS_DENIED, ERROR_BAD_NETPATH, ERROR_BAD_NET_NAME,
+    CloseHandle, ERROR_ACCESS_DENIED, ERROR_BAD_NETPATH, ERROR_BAD_NET_NAME, ERROR_CANNOT_MAKE,
     ERROR_CONNECTION_ABORTED, ERROR_DEVICE_NOT_CONNECTED, ERROR_FILE_NOT_FOUND,
     ERROR_HOST_UNREACHABLE, ERROR_INVALID_HANDLE, ERROR_INVALID_NAME, ERROR_NETNAME_DELETED,
-    ERROR_NETWORK_UNREACHABLE, ERROR_NOT_READY, ERROR_SEM_TIMEOUT, FILETIME, GetLastError, HANDLE,
-    INVALID_HANDLE_VALUE,
+    ERROR_NETWORK_UNREACHABLE, ERROR_NOT_READY, ERROR_PATH_NOT_FOUND, ERROR_SEM_TIMEOUT,
+    FILETIME, GetLastError, HANDLE, INVALID_HANDLE_VALUE,
 };
 use windows::Win32::Storage::FileSystem::{
     BY_HANDLE_FILE_INFORMATION, CREATE_NEW, CreateFileW, FILE_ALLOCATION_INFO,
@@ -243,6 +243,20 @@ impl CoticeFs {
         }
     }
 
+    fn resolve_create_path(&self, file_name: &U16CStr) -> Result<String> {
+        match self.resolve_path(file_name) {
+            ResolvedPath::Remote(path) => Ok(path),
+            ResolvedPath::NotFound
+                if file_name.to_string_lossy().trim_matches('\\').contains('\\') =>
+            {
+                Err(ERROR_PATH_NOT_FOUND.into())
+            }
+            // The aggregate root is a list of shares, not a backing directory.
+            // ACCESS_DENIED makes Explorer ask for elevation, which cannot help here.
+            ResolvedPath::MultiRoot(_) | ResolvedPath::NotFound => Err(ERROR_CANNOT_MAKE.into()),
+        }
+    }
+
     fn map_win32_err(&self, code: u32) -> FspError {
         let is_net_err = matches!(
             code,
@@ -464,14 +478,7 @@ impl FileSystemContext for CoticeFs {
             return Err(FspError::WIN32(ERROR_DEVICE_NOT_CONNECTED.0));
         }
 
-        let full = match self.resolve_path(file_name) {
-            ResolvedPath::MultiRoot(_) | ResolvedPath::NotFound => {
-                // In multi-share root, files/folders must be created inside a specific share subfolder.
-                return Err(FspError::WIN32(ERROR_ACCESS_DENIED.0));
-            }
-            ResolvedPath::Remote(p) => p,
-        };
-
+        let full = self.resolve_create_path(file_name)?;
         let full_w = to_wide_null(&full);
         let mut flags = FILE_FLAG_BACKUP_SEMANTICS;
         if (create_options & FILE_DELETE_ON_CLOSE_OPT) != 0 {
@@ -1032,6 +1039,11 @@ mod tests {
             single_fs.resolve_path(&p_root),
             ResolvedPath::Remote(ref s) if s == r"\\192.168.1.20\Share"
         ));
+        let new_file = U16CString::from_str(r"\new.txt").unwrap();
+        assert_eq!(
+            single_fs.resolve_create_path(&new_file).unwrap(),
+            r"\\192.168.1.20\Share\new.txt"
+        );
         let p_sub = U16CString::from_str(r"\docs\a.txt").unwrap();
         assert!(matches!(
             single_fs.resolve_path(&p_sub),
@@ -1073,5 +1085,19 @@ mod tests {
             multi_fs.resolve_path(&p_missing),
             ResolvedPath::NotFound
         ));
+        for path in [&p_root, &new_file] {
+            assert!(matches!(
+                multi_fs.resolve_create_path(path),
+                Err(FspError::WIN32(code)) if code == ERROR_CANNOT_MAKE.0
+            ));
+        }
+        assert!(matches!(
+            multi_fs.resolve_create_path(&p_missing),
+            Err(FspError::WIN32(code)) if code == ERROR_PATH_NOT_FOUND.0
+        ));
+        assert_eq!(
+            multi_fs.resolve_create_path(&p_share_file).unwrap(),
+            r"\\192.168.1.100\Docs\work\plan.md"
+        );
     }
 }
